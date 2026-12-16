@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { KarthikData } from "@/src/server/dashboard-types";
 import Link from "next/link";
 import type { EmailRecord } from "@/src/core/types";
 import type { TradeView } from "@/src/server/dashboard-types";
@@ -34,6 +35,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
   const d = r.data, { pilot, portfolio: p } = d;
   const filter = typeof show === "string" && Object.hasOwn(FILTERS, show) ? show : "all";
   const trades = newest(d.trades, (t) => t.decidedAt);
+  const latestPassed = newest(d.notTraded, (n) => n.at);
   const shown = trades.filter(FILTERS[filter]!.test);
   const INDEX: [string, string, number | null][] = [
     ["trades", "Trades", trades.length], ["passed", "Not traded", d.notTraded.length], ["rules", "Rules", null], ["emails", "Emails", d.emails.length],
@@ -75,14 +77,12 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
 
           <section id="passed" aria-labelledby="h-passed">
             <h2 id="h-passed">Considered and not traded</h2>
-            {d.notTraded.length === 0 ? <p>Nothing has been turned down yet.</p> : bySession(d.notTraded, (n) => n.session).map(([day, rows], i) => (
-              <details key={day} open={i === 0} className="fold">
-                <summary>{sessionDate(day)} <small>US session, {plural(rows.length, "decision")}</small></summary>
-                <ul className="lines">{newest(rows, (n) => n.at).map((n) => (
-                  <li key={n.id}><time dateTime={n.at}>{istStamp(n.at)}</time><div><p>{n.ticker && <b>{n.ticker}. </b>}{n.why}</p>{n.article && <p className="muted"><NewsLink a={n.article} /> <small>{n.article.publisher}</small></p>}</div></li>
-                ))}</ul>
-              </details>
-            ))}
+            {d.notTraded.length === 0 ? <p>Nothing has been turned down yet.</p> : <>
+              <NotTraded rows={latestPassed.slice(0, 20)} />
+              {bySession(latestPassed.slice(20), (n) => n.session).map(([day, rows]) => (
+                <details key={day} className="fold"><summary>Earlier, {sessionDate(day)} <small>US session, {plural(rows.length, "decision")}</small></summary><NotTraded rows={rows} /></details>
+              ))}
+            </>}
           </section>
 
           <section id="rules" aria-labelledby="h-rules">
@@ -152,4 +152,10 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
       </div>
     </Page>
   );
+}
+
+function NotTraded({ rows }: { rows: KarthikData["notTraded"] }) {
+  return <ul className="lines">{rows.map((n) => (
+    <li key={n.id}><time dateTime={n.at}>{istStamp(n.at)}</time><div><p>{n.ticker && <b>{n.ticker}. </b>}{n.why}</p>{n.article && <p className="muted"><NewsLink a={n.article} /> <small>{n.article.publisher}</small></p>}</div></li>
+  ))}</ul>;
 }

@@ -18,7 +18,7 @@ export function createDeps(): Deps {
   return {
     config, store: getStore(), clock: { now: () => new Date() },
     broker: createAlpaca({ tradingUrl: "https://paper-api.alpaca.markets", dataUrl: "https://data.alpaca.markets", key, secret }),
-    news: createNews({ alpaca: { key, secret }, userAgent: need("SEC_USER_AGENT") }),
+    news: createNews({ alpaca: { key, secret }, userAgent: need("SEC_USER_AGENT"), secContact: process.env.SEC_CONTACT }),
     analyst: claude ? createAnalyst({ provider: "anthropic", apiKey: claude, model: process.env.AI_MODEL ?? "claude-haiku-5-5" })
       : createAnalyst({ provider: "openai", apiKey: need("AI_API_KEY"), model: need("AI_MODEL"), baseUrl: need("AI_BASE_URL") }),
     mailbox: createGmail({ clientId: need("GOOGLE_CLIENT_ID"), clientSecret: need("GOOGLE_CLIENT_SECRET"), refreshToken: need("GMAIL_REFRESH_TOKEN"), address: config.systemEmail, trustedEmail: config.trustedEmail }),

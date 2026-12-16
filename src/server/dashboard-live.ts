@@ -58,7 +58,7 @@ export async function loadDashboard(store: Store, config: PilotConfig, view: Das
   for (const c of costs) { const d = etDay(c.at); const row = days.get(d) ?? { day: d, ai: 0, hosting: 0, data: 0, email: 0 }; row[c.category] = (row[c.category] ?? 0) + c.usd; days.set(d, row); }
   const newest = <T>(xs: T[], k: (x: T) => string) => [...xs].sort((a, b) => k(b).localeCompare(k(a)));
   return { ok: true, data: { kind: "karthik", ...base, portfolio, trades: newest(views, (x) => x.decidedAt), policy,
-    notTraded: newest(decisions.filter((d) => d.outcome !== "bought"), (d) => d.at).slice(0, 400).map((d) => ({ ...d, article: d.articleId ? byId.get(d.articleId) ?? null : null })),
+    notTraded: newest(decisions.filter((d) => d.outcome !== "bought"), (d) => d.at).slice(0, 1500).map((d) => ({ ...d, article: d.articleId ? byId.get(d.articleId) ?? null : null })),
     ruleChanges: newest(rules, (r) => r.at).map((r) => ({ ...r, requestedBy: emails.find((e) => e.id === r.messageId)?.from === config.trustedEmail ? "Investment head" : null })),
     emails: newest(emails, (e) => e.at).map((e) => ({ ...e, from: e.from === config.trustedEmail ? "Controlling address" : "Other sender" })), sources: [...sources].sort((a, b) => b.trust - a.trust), reports: newest(reports, (r) => r.session), costs: newest([...days.values()], (d) => d.day) } };
 }

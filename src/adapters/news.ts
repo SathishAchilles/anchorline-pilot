@@ -39,8 +39,10 @@ export function publisherOf(source: string, url: string): string {
 
 export interface NewsOptions {
   alpaca: { key: string; secret: string; dataUrl?: string };
-  /** Sent to every site. The SEC refuses requests whose user agent has no contact address. */
+  /** Sent to every site except the SEC. */
   userAgent: string;
+  /** The SEC asks automated readers for a contact address. It is sent to sec.gov only. */
+  secContact?: string;
   fetch?: Fetch; now?: () => Date; timeoutMs?: number; retryDelayMs?: number; feeds?: PressFeed[];
   /** How many filings per run are opened to find the 8-K document and read its text. */
   maxFilingsOpened?: number; secDelayMs?: number;
@@ -70,6 +72,9 @@ export function createNews(opts: NewsOptions): News {
   if (!opts.userAgent.trim()) throw new Error("A user agent is required for news requests");
   const get = (url: string, headers: Record<string, string> = {}) =>
     getText(url, { fetch: http, timeoutMs, retryDelayMs: opts.retryDelayMs, headers: { "user-agent": opts.userAgent, ...headers } });
+  const secAgent = opts.secContact ? `${opts.userAgent} ${opts.secContact}` : opts.userAgent;
+  const isSec = (url: string) => { try { const u = new URL(url); return u.protocol === "https:" && (u.hostname === "sec.gov" || u.hostname.endsWith(".sec.gov")); } catch { return false; } };
+  const getSec = (url: string) => get(url, isSec(url) ? { "user-agent": secAgent } : {});
 
   async function fromAlpaca(since: string): Promise<SourceResult> {
     const drafts: Draft[] = [];
@@ -93,7 +98,7 @@ export function createNews(opts: NewsOptions): News {
   let tickerMap: { at: number; map: Map<string, string> } | null = null;
   async function cikToTicker(): Promise<Map<string, string>> {
     if (tickerMap && now().getTime() - tickerMap.at < DAY) return tickerMap.map;
-    const raw = SecTickers.parse(JSON.parse(await get(`${SEC}/files/company_tickers_exchange.json`)));
+    const raw = SecTickers.parse(JSON.parse(await getSec(`${SEC}/files/company_tickers_exchange.json`)));
     const [cik, ticker, exchange] = ["cik", "ticker", "exchange"].map((f) => raw.fields.indexOf(f)) as [number, number, number];
     const map = new Map<string, string>();
     for (const row of raw.data) {
@@ -111,10 +116,10 @@ export function createNews(opts: NewsOptions): News {
     const pause = () => sleep(opts.secDelayMs ?? 150); // the SEC allows ten requests a second
     try {
       await pause();
-      const docs = filingDocuments(await get(f.indexUrl), f.indexUrl);
+      const docs = filingDocuments(await getSec(f.indexUrl), f.indexUrl);
       if (!docs.primary) return { url: f.indexUrl, text: "" };
       await pause();
-      const body = await get(docs.release ?? docs.primary).catch(() => "");
+      const body = await getSec(docs.release ?? docs.primary).catch(() => "");
       return { url: docs.primary, text: clip(textOf(body), 2500) };
     } catch { return { url: f.indexUrl, text: "" }; }
   }
@@ -123,7 +128,7 @@ export function createNews(opts: NewsOptions): News {
     try {
       const rows: FilingEntry[] = [];
       for (let start = 0; start < 300; start += 100) {
-        const source = await get(`${SEC}/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&start=${start}&output=atom`);
+        const source = await getSec(`${SEC}/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&start=${start}&output=atom`);
         const page = parseEdgar(source);
         if (!page.length && source.includes("<entry")) throw new Error("The SEC feed has filings but none could be read: its format may have changed");
         rows.push(...page);
@@ -196,6 +201,6 @@ export function createNews(opts: NewsOptions): News {
 
   return {
     fetch: fetchAll,
-    checkLink: (url) => checkLink(url, { fetch: http, userAgent: opts.userAgent, timeoutMs }),
+    checkLink: (url) => checkLink(url, { fetch: http, userAgent: isSec(url) ? secAgent : opts.userAgent, timeoutMs }),
   };
 }
