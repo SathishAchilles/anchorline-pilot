@@ -41,7 +41,8 @@ alter table anchorline.locks enable row level security;
 
 export class PostgresStore implements Store {
   private sql: postgres.Sql;
-  constructor(url: string) { this.sql = postgres(url, { prepare: false, max: 4, idle_timeout: 20, connect_timeout: 15 }); }
+  constructor(url: string) { // Supabase's transaction pooler hangs if several queries are stacked on one connection.
+    this.sql = postgres(url, { prepare: false, max_pipeline: 1, max: 6, idle_timeout: 20, connect_timeout: 15 }); }
   async get<T>(kind: Kind, id: string) {
     const r = await this.sql`select data from anchorline.records where kind = ${kind} and id = ${id}`;
     return r[0] ? (r[0].data as T) : null;
