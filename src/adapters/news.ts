@@ -25,6 +25,18 @@ export const PRESS_FEEDS: PressFeed[] = [
   { feed: "apple", publisher: "Apple", url: "https://www.apple.com/newsroom/rss-feed.rss", kind: "company", ticker: "AAPL" },
 ];
 
+const SITES: Record<string, string> = {
+  "benzinga.com": "Benzinga", "prnewswire.com": "PR Newswire", "globenewswire.com": "GlobeNewswire", "businesswire.com": "Business Wire", "marketscreener.com": "MarketScreener",
+  "accessnewswire.com": "ACCESS Newswire", "reuters.com": "Reuters", "cnbc.com": "CNBC", "sec.gov": "SEC EDGAR", "federalreserve.gov": "Federal Reserve",
+};
+/** A service that passes stories on is not their source, so the site the story lives on is the one that gets scored. */
+export function publisherOf(source: string, url: string): string {
+  const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  const site = Object.keys(SITES).find((d) => host === d || host.endsWith(`.${d}`));
+  if (site) return SITES[site]!;
+  return source.toLowerCase() === "fiscal.ai" ? host : source;
+}
+
 export interface NewsOptions {
   alpaca: { key: string; secret: string; dataUrl?: string };
   /** Sent to every site. The SEC refuses requests whose user agent has no contact address. */
@@ -68,7 +80,7 @@ export function createNews(opts: NewsOptions): News {
       for (const n of body.news ?? []) {
         if (!n.url) continue;
         drafts.push({
-          url: n.url, publisher: n.source.toLowerCase() === "benzinga" ? "Benzinga" : n.source, feed: "alpaca", kind: "company",
+          url: n.url, publisher: publisherOf(n.source, n.url), feed: "alpaca", kind: "company",
           headline: textOf(n.headline), summary: clip(textOf(n.summary ?? ""), 2000), tickers: n.symbols ?? [], publishedAt: n.created_at,
         });
       }

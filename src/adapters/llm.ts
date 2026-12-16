@@ -70,7 +70,8 @@ export function createLlm(o: LlmOptions) {
     const content = obj(choice.message).content;
     return {
       text: typeof content === "string" ? content : "",
-      usd: (count(usage.prompt_tokens) * price.input + count(usage.completion_tokens) * price.output) / 1e6, stopped: String(choice.finish_reason ?? ""),
+      // OpenRouter reports what it actually charged, and separately what your own provider key was billed; otherwise estimate from the price list.
+      usd: typeof usage.cost === "number" ? usage.cost + (usage.is_byok === true ? count(obj(usage.cost_details).upstream_inference_cost) : 0) : (count(usage.prompt_tokens) * price.input + count(usage.completion_tokens) * price.output) / 1e6, stopped: String(choice.finish_reason ?? ""),
     };
   }
 
