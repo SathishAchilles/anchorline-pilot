@@ -205,12 +205,12 @@ async function fetchNews(deps: Deps, alert: (k: string, t: string) => Promise<vo
   const { store, news, clock } = deps; const now = clock.now();
   const known = new Set((await store.all<Article>("article")).map((a) => a.id));
   const r = await news.fetch(new Date(now.getTime() - 24 * 3600_000).toISOString());
-  for (const f of r.failures) await alert(`feed-${f.feed}`, `News source "${f.feed}" failed: ${f.error.slice(0, 160)}. Other sources continue.`);
+  for (const f of r.failures) if (!r.articles.some((x) => x.feed === f.feed)) await alert(`feed-${f.feed}`, `News source "${f.feed}" failed: ${f.error.slice(0, 160)}. Other sources continue.`);
   const usable = r.articles.filter((a) => Date.parse(a.publishedAt) <= now.getTime());   // a future date can't support a trade
   const fresh = usable.filter((a) => !known.has(a.id));
   for (const a of fresh) await store.put("article", a.id, a);
   const done = new Set<string>(); for (const a of usable) if (await store.get("meta", `assessed-${a.id}`)) done.add(a.id);
-  return { fresh, total: usable.length, allFailed: r.articles.length === 0 && r.failures.length > 0, unassessed: usable.filter((a) => a.tickers.length > 0 && !done.has(a.id)).slice(0, 60) };
+  return { fresh, total: usable.length, allFailed: r.articles.length === 0 && r.failures.length > 0, unassessed: usable.filter((a) => a.tickers.length > 0 && !done.has(a.id)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 60) };
 }
 
 async function readMail(deps: Deps, policy: Policy, alert: (k: string, t: string) => Promise<void>): Promise<Policy> {
