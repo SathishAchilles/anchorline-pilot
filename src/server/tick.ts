@@ -11,7 +11,7 @@ import { buildReport } from "../core/report";
 import { sameEvent } from "../adapters/news-events";
 import { newText, verifySender } from "../adapters/mail-trust";
 import type { PilotConfig } from "./config";
-import { placeBuy, placeSell, syncTrade } from "./orders";
+import { placeBuy, placeSell, splitRatio, syncTrade } from "./orders";
 import type { Store } from "./store";
 
 export interface Deps { clock: Clock; broker: Broker; news: News; analyst: Analyst; mailbox: Mailbox; store: Store; config: PilotConfig }
@@ -90,10 +90,20 @@ async function run(deps: Deps): Promise<TickResult> {
   };
   for (const t of [...trades.values()]) if (ACTIVE.has(t.status)) await sync(t);
 
+  const working = positions.length ? new Set((await broker.openOrders()).map((o) => o.ticker)) : new Set<string>();
+  for (const p of positions) {
+    const mine = [...trades.values()].filter((t) => ACTIVE.has(t.status) && t.ticker === p.ticker); const t = mine[0];
+    if (mine.length !== 1 || !t || t.status !== "open" || working.has(p.ticker)) continue;
+    const ratio = splitRatio({ qty: t.qtyHeld, avg: t.avgBuy ?? 0 }, { qty: p.qty, avg: p.avgPrice });
+    if (ratio === null) continue;
+    await sync({ ...t, splits: [...(t.splits ?? []), { at: now.toISOString(), ratio }] });
+    await alert(`split-${p.ticker}`, `${p.ticker} appears to have split: ${t.qtyHeld} shares are now ${p.qty}. The records were adjusted and the profit is unchanged.`);
+  }
+
   // Anything the broker holds that we can't explain is adopted and sold, never ignored.
   for (const p of positions) {
     const known = [...trades.values()].filter((t) => ACTIVE.has(t.status) && t.ticker === p.ticker).reduce((n, t) => n + t.qtyHeld, 0);
-    if (p.qty <= known || !session) continue;
+    if (p.qty - known < 1 || !session) continue;
     const late = [...trades.values()].find((t) => t.ticker === p.ticker && (t.status === "cancelled" || t.status === "rejected"));
     const found = late ? await broker.orderByClientId(late.buyOrderId) : null;
     if (late && found && found.filledQty > 0) { await sync({ ...late, status: "buying", note: "The buy reached the broker late." }); continue; }
@@ -123,6 +133,7 @@ async function run(deps: Deps): Promise<TickResult> {
       if (s.status !== "open" || s.avgBuy === null) continue;
       const px = (await broker.quotes([s.ticker])).get(s.ticker)?.price; if (!px) continue;
       const ret = (px / s.avgBuy - 1) * 100; const due = session.date >= (s.deadlineSession ?? session.date) && (cur.minutesToClose ?? 999) <= policy.exitLeadMin;
+      if (ret < -45 || ret > 45) { await store.put("shadow", s.id, { ...s, status: "cancelled", note: "The price moved too far to judge, probably a split." } satisfies Trade); continue; }
       if (ret > -policy.stopLossPct && ret < policy.targetPct && !due) continue;
       const done: Trade = { ...s, status: "closed", closedAt: now.toISOString(), avgSell: px, returnPct: ret, spyAtExit: spyQuote, exitReason: ret <= -policy.stopLossPct ? "stop-loss" : due ? "deadline" : "target" };
       await store.put("shadow", s.id, done); await score(done);
@@ -131,11 +142,11 @@ async function run(deps: Deps): Promise<TickResult> {
     for (const x of dueExits({ trades: active(), positions, policy, session, minutesToClose: cur.minutesToClose, now, allSessions: sessions, windowSessions: win.sessions, reversedNews: reversed })) {
       const t = trades.get(x.tradeId)!;
       if (t.status === "selling" || t.qtyHeld < 1) continue;
-      trades.set(t.id, await placeSell(store, broker, t, t.qtyHeld, { reason: x.reason, note: x.note, articleId: reversed.get(t.id)?.articleId }, alert)); sold++;
+      trades.set(t.id, await placeSell(store, broker, t, Math.floor(t.qtyHeld), { reason: x.reason, note: x.note, articleId: reversed.get(t.id)?.articleId }, alert)); sold++;
     }
     for (const c of capTrims({ trades: active(), positions, account, policy })) {
       const t = active().find((x) => x.ticker === c.ticker && x.status === "open");
-      if (t) { trades.set(t.id, await placeSell(store, broker, t, Math.min(c.qty, t.qtyHeld), null, alert)); await store.put("trade", t.id, { ...trades.get(t.id)!, note: c.why }); }
+      if (t) { trades.set(t.id, await placeSell(store, broker, t, Math.min(c.qty, Math.floor(t.qtyHeld)), null, alert)); await store.put("trade", t.id, { ...trades.get(t.id)!, note: c.why }); }
     }
 
     if (inWindow) {

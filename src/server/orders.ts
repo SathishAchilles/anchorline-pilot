@@ -4,6 +4,9 @@ import type { Store } from "./store";
 
 const LIVE = new Set(["new", "partially_filled"]);
 const STUCK_MS = 10 * 60_000;
+/** How many of today's shares one share of an order placed at `at` has become. */
+const splitSince = (t: Trade, at: string) => (t.splits ?? []).reduce((n, s) => (s.at > at ? n * s.ratio : n), 1);
+const shares = (n: number) => Math.round(n * 1e6) / 1e6;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export type Alert = (key: string, text: string) => Promise<void>;
 
@@ -42,8 +45,10 @@ export async function syncTrade(store: Store, broker: Broker, trade: Trade, now:
     if (t.exitReason !== "unexplained-position") { t.status = "cancelled"; t.note = "The buy never reached the broker."; await store.put("trade", t.id, t); return t; }
   } else {
     await store.put("order", buy.clientId, buy);
-    if (buy.status === "partially_filled" && now.getTime() - Date.parse(buy.submittedAt) > STUCK_MS) await broker.cancel(buy.id);
-    t.qtyBought = buy.filledQty; t.avgBuy = buy.avgPrice; t.boughtAt = buy.filledAt ?? t.boughtAt;
+    // Covers a part-filled buy and one that cannot fill at all, such as in a halted stock: filling much later would mean a different price.
+    if (LIVE.has(buy.status) && now.getTime() - Date.parse(buy.submittedAt) > STUCK_MS) await broker.cancel(buy.id).catch(() => undefined);
+    const f = splitSince(t, buy.submittedAt);
+    t.qtyBought = shares(buy.filledQty * f); t.avgBuy = buy.avgPrice === null ? null : buy.avgPrice / f; t.boughtAt = buy.filledAt ?? t.boughtAt;
     if (buy.filledQty > 0 && t.spyAtEntry === null) t.spyAtEntry = spy;
     if (buy.filledQty === 0) {
       if (!LIVE.has(buy.status)) { t.status = buy.status === "rejected" ? "rejected" : "cancelled"; t.note = `Buy order ${buy.status} with nothing filled.`; }
@@ -52,16 +57,29 @@ export async function syncTrade(store: Store, broker: Broker, trade: Trade, now:
   }
   const sells: BrokerOrder[] = [];
   for (const id of t.sellOrderIds) { const o = await broker.orderByClientId(id); if (o) { sells.push(o); await store.put("order", id, o); } }
-  const sold = sells.reduce((n, o) => n + o.filledQty, 0);
+  const sold = shares(sells.reduce((n, o) => n + o.filledQty * splitSince(t, o.submittedAt), 0));
   const proceeds = sells.reduce((n, o) => n + o.filledQty * (o.avgPrice ?? 0), 0);
-  t.qtyHeld = Math.max(0, t.qtyBought - sold);
+  t.qtyHeld = Math.max(0, shares(t.qtyBought - sold));
   t.avgSell = sold > 0 ? proceeds / sold : null;
   t.realisedPnl = r2(proceeds - sold * (t.avgBuy ?? 0));
   const buyLive = !!buy && LIVE.has(buy.status);
-  if (t.qtyHeld === 0 && sold > 0 && !buyLive) {
+  if (t.qtyHeld < 1 && sold > 0 && !buyLive) {
     t.status = "closed"; t.closedAt = sells.map((o) => o.filledAt).filter(Boolean).sort().at(-1) ?? now.toISOString();
     t.returnPct = t.avgBuy ? r2((t.realisedPnl / (t.avgBuy * t.qtyBought)) * 100) : null; t.spyAtExit ??= spy;
   } else t.status = sells.some((o) => LIVE.has(o.status)) ? "selling" : "open";
   await store.put("trade", t.id, t);
   return t;
+}
+
+/**
+ * Compares a holding with the broker's. In a split the share count changes but the money paid does not,
+ * which is what separates it from shares that appeared for some other reason. Returns the ratio, or null.
+ */
+export function splitRatio(held: { qty: number; avg: number }, broker: { qty: number; avg: number }): number | null {
+  if (!(held.qty > 0 && held.avg > 0 && broker.qty > 0 && broker.avg > 0)) return null;
+  const ratio = broker.qty / held.qty;
+  if (ratio < 1.25 && ratio > 0.8) return null;
+  // A reverse split can pay out a leftover part-share in cash, so allow up to one new share of difference.
+  const slack = held.qty * held.avg * 0.01 + (ratio < 1 ? broker.avg : 0);
+  return Math.abs(broker.qty * broker.avg - held.qty * held.avg) <= slack ? ratio : null;
 }

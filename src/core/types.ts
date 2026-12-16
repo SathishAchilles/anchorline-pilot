@@ -38,6 +38,8 @@ export interface Trade {
   exitReason: ExitReason | null; exitNote: string | null; exitArticleId: string | null;
   realisedPnl: number; returnPct: number | null; spyAtEntry: number | null; spyAtExit: number | null;
   scoreChange: { publisher: string; before: number; after: number }[]; note: string | null;
+  /** Stock splits while held. ratio 4 means four new shares for each old one. Quantities and prices above are always in today's shares. */
+  splits?: { at: Iso; ratio: number }[];
 }
 
 export interface Decision { id: string; at: Iso; session: SessionDate; ticker: string | null; articleId: string | null; outcome: "bought" | "skipped" | "no-trade"; why: string }
