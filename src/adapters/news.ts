@@ -111,7 +111,9 @@ export function createNews(opts: NewsOptions): News {
     try {
       const rows: FilingEntry[] = [];
       for (let start = 0; start < 300; start += 100) {
-        const page = parseEdgar(await get(`${SEC}/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&start=${start}&output=atom`));
+        const source = await get(`${SEC}/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&start=${start}&output=atom`);
+        const page = parseEdgar(source);
+        if (!page.length && source.includes("<entry")) throw new Error("The SEC feed has filings but none could be read: its format may have changed");
         rows.push(...page);
         if (page.length < 100 || page.some((f) => f.filedAt < new Date(since).toISOString())) break;
       }

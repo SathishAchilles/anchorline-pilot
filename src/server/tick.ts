@@ -8,6 +8,7 @@ import { applyOutcome, newSource, scoreChangeOf } from "../core/scoring";
 import { selectSignals } from "../core/decide";
 import { applyChange } from "../core/rules";
 import { buildReport } from "../core/report";
+import { sameEvent } from "../adapters/news-events";
 import { newText, verifySender } from "../adapters/mail-trust";
 import type { PilotConfig } from "./config";
 import { placeBuy, placeSell, syncTrade } from "./orders";
@@ -203,12 +204,18 @@ async function run(deps: Deps): Promise<TickResult> {
 
 async function fetchNews(deps: Deps, alert: (k: string, t: string) => Promise<void>) {
   const { store, news, clock } = deps; const now = clock.now();
-  const known = new Set((await store.all<Article>("article")).map((a) => a.id));
+  const stored = await store.all<Article>("article"); const known = new Set(stored.map((a) => a.id));
   const r = await news.fetch(new Date(now.getTime() - 24 * 3600_000).toISOString());
   for (const f of r.failures) if (!r.articles.some((x) => x.feed === f.feed)) await alert(`feed-${f.feed}`, `News source "${f.feed}" failed: ${f.error.slice(0, 160)}. Other sources continue.`);
   const usable = r.articles.filter((a) => Date.parse(a.publishedAt) <= now.getTime());   // a future date can't support a trade
   const fresh = usable.filter((a) => !known.has(a.id));
-  for (const a of fresh) await store.put("article", a.id, a);
+  // A reworded story can arrive in a later run, so each new one is matched against what is already stored.
+  const recent = stored.filter((a) => a.tickers.length && now.getTime() - Date.parse(a.publishedAt) < 4 * 86_400_000);
+  for (const a of fresh) {
+    const twin = a.tickers.length ? recent.find((b) => b.tickers.some((t) => a.tickers.includes(t)) && sameEvent(a, b)) : undefined;
+    if (twin) a.eventKey = twin.eventKey;
+    await store.put("article", a.id, a);
+  }
   const done = new Set<string>(); for (const a of usable) if (await store.get("meta", `assessed-${a.id}`)) done.add(a.id);
   return { fresh, total: usable.length, allFailed: r.articles.length === 0 && r.failures.length > 0, unassessed: usable.filter((a) => a.tickers.length > 0 && !done.has(a.id)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 60) };
 }

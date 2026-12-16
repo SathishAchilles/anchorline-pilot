@@ -68,6 +68,10 @@ describe("fetching", () => {
     expect(broken.articles.find((a) => a.kind === "filing")).toMatchObject({ tickers: [], url: INDEX });
     expect(broken.failures[0]).toMatchObject({ feed: "sec-edgar" });
   });
+  it("NEWS-13 a changed SEC format is reported, not mistaken for a quiet day", async () => {
+    const odd = `<?xml version="1.0"?><feed><entry><title>Acme 8-K</title></entry></feed>`;
+    expect((await news({ ...all, "https://www.sec.gov/cgi-bin/browse-edgar": odd }).api.fetch(SINCE)).failures).toMatchObject([{ feed: "sec-edgar", error: expect.stringMatching(/format/) }]);
+  });
   it("NEWS-14 every source down gives no articles and one failure each", async () => {
     const r = await news({}).api.fetch(SINCE);
     expect(r.articles).toEqual([]);

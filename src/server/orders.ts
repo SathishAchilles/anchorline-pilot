@@ -13,7 +13,8 @@ export async function placeBuy(store: Store, broker: Broker, trade: Trade, alert
   await store.put("trade", t.id, t);
   try { await broker.submit({ clientId: t.buyOrderId, ticker: t.ticker, side: "buy", qty: t.qtyOrdered }); }
   catch (e) {
-    if (e instanceof BrokerRejected) { t.status = "rejected"; t.note = `Broker refused the buy: ${e.message}`; await store.put("trade", t.id, t); }
+    if (e instanceof BrokerRejected && (e as { status?: number }).status === 429) await alert(`busy-${t.buyOrderId}`, `The broker was too busy to take the ${t.ticker} buy; checking by order id.`);
+    else if (e instanceof BrokerRejected) { t.status = "rejected"; t.note = `Broker refused the buy: ${e.message}`; await store.put("trade", t.id, t); }
     else if (e instanceof BrokerUncertain) await alert(`uncertain-${t.buyOrderId}`, `No clear answer from the broker for buying ${t.ticker}; checking by order id.`);
     else throw e;
   }

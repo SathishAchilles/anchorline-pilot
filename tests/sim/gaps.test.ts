@@ -21,3 +21,8 @@ it("IN-08 when only the older email fails to be read, the newer one waits its tu
   await tick(s.deps); expect(await s.store.get("policy", "active")).toBeNull(); s.clock.advance(5); await tick(s.deps); expect((await s.store.get<{ capPct: number }>("policy", "active"))!.capPct).toBe(7);
 });
 it("UI-05 every total splits back to the exact cent", () => { const w = FAMILIES.map((f) => f.sharePct); expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 9); for (let c = 9_900_001; c < 9_903_001; c++) { const p = splitCents(c, w); if (p.reduce((a, b) => a + b, 0) !== c) throw new Error(`off at ${c}`); } });
+it("NEWS-07 a reworded story in a later run is still the same event", async () => {
+  const s = setup("2026-12-16T15:00:00Z"); const pub = (headline: string, publisher: string) => { const a = s.news.publish({ headline, tickers: ["AAAA"], publisher, eventKey: `raw-${publisher}` }); s.analyst.onArticle(a.id, { ticker: "AAAA" }); };
+  pub("Acme Health Receives FDA Approval for its Galen Blood Test", "Wire One"); await tick(s.deps); s.broker.movePrice("AAAA", -5); s.clock.advance(5); await tick(s.deps); s.clock.advance(5); await tick(s.deps);
+  pub("FDA approves Acme Health's Galen blood test", "Wire Two"); s.clock.advance(30); await tick(s.deps); expect(s.broker.submits.filter((x) => x.side === "buy")).toHaveLength(1);
+});
