@@ -33,3 +33,8 @@ it("DEC-12 a buy in a halted stock is cancelled after ten minutes and cannot fil
   const s = await holding(); s.broker.halt("AAAA"); await tick(s.deps); expect((await s.trade()).status).toBe("buying"); await s.step(); expect(await s.broker.openOrders()).toHaveLength(1);
   await s.step(6); await s.step(); expect(await s.broker.openOrders()).toEqual([]); expect((await s.trade()).status).toBe("cancelled"); s.broker.movePrice("AAAA", 20); s.broker.resume("AAAA"); await s.step(); expect(s.broker.held("AAAA")).toBe(0); expect(s.broker.violations).toEqual([]);
 });
+
+it("RISK-13 skips a thinly traded stock, and waits when its trading value is unknown", async () => {
+  const s = await holding(); s.broker.traded.set("AAAA", 400_000); await tick(s.deps); expect(s.broker.submits).toEqual([]); expect((await s.store.all<{ why: string }>("decision")).some((d) => d.why.includes("$0.4 million"))).toBe(true);
+  const u = await holding(); u.broker.traded.set("AAAA", null); await tick(u.deps); expect(u.broker.submits).toEqual([]); u.broker.traded.delete("AAAA"); await u.step(); expect(u.broker.held("AAAA")).toBe(80);
+});

@@ -8,7 +8,7 @@ export interface Policy {
   capPct: number; entryPct: number; cashReservePct: number;
   stopLossPct: number; targetPct: number; maxHoldSessions: number;
   finalEntryCutoffMin: number; exitLeadMin: number; dailyLossPausePct: number;
-  maxArticleAgeHours: number; maxGapPct: number; minPrice: number; minConfidence: number;
+  maxArticleAgeHours: number; maxGapPct: number; minPrice: number; minDailyValue: number; minConfidence: number;
   buyingPaused: boolean; closeAll: boolean; closeTickers: string[];
   bannedTickers: string[]; bannedSectors: string[]; guidance: string;
 }

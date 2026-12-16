@@ -42,7 +42,7 @@ const istTime = (iso: Iso) => { const t = new Date(Date.parse(iso) + 5.5 * 3_600
 const RULE_NAMES: Record<keyof Policy, string> = {
   capPct: "Most in one stock (%)", entryPct: "Normal buy size (%)", cashReservePct: "Cash kept back (%)", stopLossPct: "Stop-loss (%)", targetPct: "Profit target (%)",
   maxHoldSessions: "Longest hold (trading days)", finalEntryCutoffMin: "Last buy before the final close (minutes)", exitLeadMin: "Selling starts before the close (minutes)",
-  dailyLossPausePct: "Daily loss that pauses buying (%)", maxArticleAgeHours: "Oldest news used (hours)", maxGapPct: "Largest move before buying (%)", minPrice: "Lowest share price ($)",
+  dailyLossPausePct: "Daily loss that pauses buying (%)", maxArticleAgeHours: "Oldest news used (hours)", maxGapPct: "Largest move before buying (%)", minPrice: "Lowest share price ($)", minDailyValue: "Least average daily trading value ($)",
   minConfidence: "Confidence needed", buyingPaused: "Buying paused", closeAll: "Close everything", closeTickers: "Stocks to close", bannedTickers: "Banned stocks", bannedSectors: "Banned sectors", guidance: "Guidance",
 };
 const EXIT_WORDS: Record<string, string> = {

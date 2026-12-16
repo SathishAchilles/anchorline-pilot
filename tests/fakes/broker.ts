@@ -108,6 +108,9 @@ export class FakeBroker implements Broker {
     this.ready();
     return new Map(tickers.flatMap((t) => { const p = this.prices.get(t); return p ? [[t, { ticker: t, ...p }] as const] : []; }));
   }
+  /** Average dollars traded per day, by ticker. Anything not listed is heavily traded. */
+  readonly traded = new Map<string, number | null>();
+  async dailyValue(ticker: string): Promise<number | null> { this.ready(); return this.traded.has(ticker) ? this.traded.get(ticker)! : 500_000_000; }
   async asset(ticker: string): Promise<Asset | null> {
     this.ready();
     const a = this.assets.get(ticker);

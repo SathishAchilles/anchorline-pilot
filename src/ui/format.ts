@@ -85,6 +85,7 @@ export const RULES: { [K in keyof Policy]: { label: string; show: (v: Policy[K])
   maxArticleAgeHours: { label: "Oldest news allowed", show: (v) => `${v} hours` },
   maxGapPct: { label: "Skip if the price already moved", show: (v) => `more than ${v}%` },
   minPrice: { label: "Lowest share price", show: (v) => money(v) },
+  minDailyValue: { label: "Least traded per day, on average", show: (v) => money(v) },
   minConfidence: { label: "Lowest confidence to buy", show: (v) => `${Math.round(v * 100)}%` },
   guidance: { label: "Other guidance", show: (v) => v || "None" },
 };

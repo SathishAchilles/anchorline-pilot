@@ -179,6 +179,15 @@ export function createAlpaca(opts: AlpacaOptions): Broker {
       });
     },
 
+    async dailyValue(ticker) {
+      if (!SYMBOL.test(ticker)) return null;
+      // The free plan allows all-exchange data once it is 15 minutes old.
+      const at = (ms: number) => encodeURIComponent(new Date(Date.now() - ms).toISOString());
+      const raw = await readOrNull(`${data}/v2/stocks/${encodeURIComponent(ticker)}/bars?timeframe=1Day&feed=sip&adjustment=raw&limit=20&start=${at(15 * 86_400_000)}&end=${at(20 * 60_000)}`);
+      const bars = z.object({ bars: z.array(z.object({ c: z.number(), v: z.number() })).nullish() }).parse(raw ?? {}).bars ?? [];
+      return bars.length ? bars.reduce((n, b) => n + b.c * b.v, 0) / bars.length : null;
+    },
+
     async sessions(from, to) {
       const days = z.array(CalendarShape).parse(await read(`${trading}/v2/calendar?start=${from}&end=${to}`));
       return days.filter((d) => d.date >= from && d.date <= to)

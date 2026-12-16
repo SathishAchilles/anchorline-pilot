@@ -21,6 +21,7 @@ const NUMBERS: Record<string, NumberRule> = {
   dailyLossPausePct: { label: "The daily loss that pauses buying", min: 0.1, max: 100, minWhy: "a tighter limit would pause buying on ordinary price noise", maxWhy: "the account cannot lose more than that" },
   maxArticleAgeHours: { label: "The news age limit in hours", min: 1, max: 168, minWhy: "news is collected at intervals", maxWhy: "older news is not a fresh event" },
   maxGapPct: { label: "The largest price move before buying", min: 0.1, max: 100, minWhy: "almost every stock moves more than that", maxWhy: "it is the highest value supported" },
+  minDailyValue: { label: "The least average daily trading value", min: 0, max: 1_000_000_000_000, minWhy: "it cannot be negative", maxWhy: "it is the highest value supported" },
   minPrice: { label: "The lowest share price", min: 0, max: 1_000_000, minWhy: "it cannot be negative", maxWhy: "it is the highest value supported" },
 };
 const FLAGS: Record<string, string> = { buyingPaused: "Pausing buying", closeAll: "Closing everything" };

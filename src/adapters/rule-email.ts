@@ -9,7 +9,7 @@ export const SECTORS = ["Technology", "Communication Services", "Consumer Discre
 const NUMBERS = {
   capPct: [0.1, 100], entryPct: [0.1, 100], cashReservePct: [0, 100], stopLossPct: [0.1, 100], targetPct: [0.1, 1000],
   maxHoldSessions: [1, 60], finalEntryCutoffMin: [0, 390], exitLeadMin: [1, 390], dailyLossPausePct: [0.1, 100],
-  maxArticleAgeHours: [1, 240], maxGapPct: [0.1, 100], minPrice: [0, 100_000], minConfidence: [0, 1],
+  maxArticleAgeHours: [1, 240], maxGapPct: [0.1, 100], minPrice: [0, 100_000], minDailyValue: [0, 1_000_000_000_000], minConfidence: [0, 1],
 } as const;
 type NumberField = keyof typeof NUMBERS;
 const LISTS = ["banTicker", "unbanTicker", "banSector", "unbanSector", "closeTicker"] as const;
@@ -53,7 +53,7 @@ Fields you may put in "changes", one entry per value, values written as text:
 - capPct: most of the portfolio in one stock, percent. entryPct: size of a new buy, percent. cashReservePct: cash kept back, percent.
 - stopLossPct, targetPct: sell after this percent loss or gain. maxHoldSessions: trading days a position may be held, buy day included ("sell within one day" is 1).
 - finalEntryCutoffMin: no buys in the last N minutes of the window. exitLeadMin: timed exits start N minutes before the close.
-- dailyLossPausePct: pause buying after this percent fall in a day. maxArticleAgeHours, maxGapPct, minPrice: limits on stale news, price jumps and cheap stocks. minConfidence: 0 to 1.
+- dailyLossPausePct: pause buying after this percent fall in a day. maxArticleAgeHours, maxGapPct, minPrice: limits on stale news, price jumps and cheap stocks. minDailyValue: least US dollars a stock must trade per day on average. minConfidence: 0 to 1.
 - buyingPaused: "true" to stop buying, "false" to resume. closeAll: "true" only for an order to sell everything.
 - banTicker, unbanTicker, closeTicker: one US ticker each. banSector, unbanSector: exactly one of ${SECTORS.join(", ")}.
 - guidance: a specific lasting preference that no other field covers, in one sentence.

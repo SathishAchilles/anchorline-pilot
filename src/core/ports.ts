@@ -11,6 +11,8 @@ export interface Broker {
   sessions(from: SessionDate, to: SessionDate): Promise<Session[]>;
   quotes(tickers: string[]): Promise<Map<string, Quote>>;
   asset(ticker: string): Promise<Asset | null>;
+  /** Average dollars traded per day over about two weeks, across all exchanges. null when unknown. */
+  dailyValue(ticker: string): Promise<number | null>;
   /** Market day order. Must throw BrokerUncertain on timeout/5xx and never retry a submit itself. */
   submit(o: { clientId: string; ticker: string; side: "buy" | "sell"; qty: number }): Promise<BrokerOrder>;
   /** null means the broker has definitely never seen this id. */

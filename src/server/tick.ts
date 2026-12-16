@@ -181,11 +181,14 @@ async function run(deps: Deps): Promise<TickResult> {
         if (article.linkOk === false) { await settle(s, "skipped", "The news link does not open."); continue; }
         account = await broker.account(); positions = await broker.positions();
         const quote = (await broker.quotes([s.ticker])).get(s.ticker) ?? null; const asset = await broker.asset(s.ticker);
+        const traded = await broker.dailyValue(s.ticker).catch(() => null);
+        if (traded === null) continue;   // try again next run rather than guess
+        if (traded < policy.minDailyValue) { await settle(s, "skipped", `${s.ticker} trades only about $${(traded / 1e6).toFixed(1)} million a day, below the $${(policy.minDailyValue / 1e6).toFixed(0)} million minimum.`); continue; }
         const size = sizeBuy({ signal: s, trades: [...trades.values()], positions, account, openOrders: await broker.openOrders(), quote, asset, policy, trust: c.trust, session, now, isFinalSession: isFinal });
         if (!size.ok) { if (!size.temporary) await settle(s, "skipped", size.why); continue; }
         const id = `T-${article.id.replace(/[^a-zA-Z0-9]/g, "").slice(-24)}-${s.ticker}`;
         if (trades.has(id)) { await settle(s, "skipped", "Already traded on this news."); continue; }
-        await store.put("meta", `checks-${id}`, { checks: [...size.checks, article.linkOk === null ? "The news site blocks automated checks, so the link was not confirmed." : "The news link opens."] });
+        await store.put("meta", `checks-${id}`, { checks: [...size.checks, `Trades about $${(traded / 1e6).toFixed(0)} million a day`, article.linkOk === null ? "The news site blocks automated checks, so the link was not confirmed." : "The news link opens."] });
         const t: Trade = { ...blank(id, s.ticker, now), issuer: s.issuer, sector: s.sector, articleIds: c.articles.map((a) => a.id), eventKey: c.eventKey, publishers: c.publishers, reason: s.reason, risk: s.risk,
           expectedEffect: `${s.ticker} is expected to rise within ${policy.maxHoldSessions} trading days (${s.eventType}).`, confidence: s.confidence, trustAtEntry: c.trust,
           sizePct: Math.round((size.notional / account.equity) * 10000) / 100, entrySession: session.date, deadlineSession: deadlineFor(session.date, policy, sessions, win.sessions), qtyOrdered: size.qty, spyAtEntry: spyQuote };
