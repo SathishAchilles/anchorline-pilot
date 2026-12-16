@@ -26,3 +26,7 @@ it("NEWS-07 a reworded story in a later run is still the same event", async () =
   pub("Acme Health Receives FDA Approval for its Galen Blood Test", "Wire One"); await tick(s.deps); s.broker.movePrice("AAAA", -5); s.clock.advance(5); await tick(s.deps); s.clock.advance(5); await tick(s.deps);
   pub("FDA approves Acme Health's Galen blood test", "Wire Two"); s.clock.advance(30); await tick(s.deps); expect(s.broker.submits.filter((x) => x.side === "buy")).toHaveLength(1);
 });
+it("UI-10 before the first reading, the dashboard does not claim that a reading failed", async () => {
+  const s = setup("2026-12-16T11:00:00Z"); const { loadDashboard } = await import("../../src/server/dashboard-live"); const d = await loadDashboard(s.store, s.deps.config, { kind: "home" }, s.clock.now());
+  expect(d.ok && d.data.freshness).toMatchObject({ asOf: null, brokerReachable: true });
+});

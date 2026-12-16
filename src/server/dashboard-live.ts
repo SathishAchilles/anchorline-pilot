@@ -20,7 +20,7 @@ export async function loadDashboard(store: Store, config: PilotConfig, view: Das
   const inWindow = sessions.filter((s) => s.date >= config.start && s.date <= config.end); const last = inWindow.at(-1) ?? null;
   const bought = trades.filter((x) => x.qtyBought > 0); const held = bought.filter((x) => x.qtyHeld > 0);
   const over = !!last && t >= Date.parse(last.close);
-  const freshness = { asOf: live?.at ?? null, checkedAt: now.toISOString(), marketOpen: !!open, session: open ?? past, nextOpen: sessions.find((s) => Date.parse(s.open) > t)?.open ?? null, brokerReachable: live?.brokerReachable ?? false };
+  const freshness = { asOf: live?.at ?? null, checkedAt: now.toISOString(), marketOpen: !!open, session: open ?? past, nextOpen: sessions.find((s) => Date.parse(s.open) > t)?.open ?? null, brokerReachable: live?.brokerReachable ?? true };
   const pilot = { state: over ? (held.length ? "closing" : "finished") : !jobs ? "not-started" : policy.buyingPaused || policy.closeAll ? "buying-paused" : "running", startedAt: jobs?.at ?? null, endsOn: last?.date ?? config.end,
     completedTrades: bought.filter((x) => x.status === "closed").length, openTrades: held.length, targetTrades: config.targetTrades } as const;
   const base = { freshness, pilot };
