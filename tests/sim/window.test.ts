@@ -125,3 +125,11 @@ it("UI-05 UI-06 family values add up to the cent and unknown links show nothing"
   for (const f of FAMILIES) { const d = await loadDashboard(store, deps.config, { kind: "family", token: familyToken(f.id, "k") }, clock.now(), "k"); if (!d.ok || d.data.kind !== "family") throw new Error("missing"); const m = d.data.family.money!; cents += Math.round(m.value * 100); expect(Math.round((m.cash + m.holdings.reduce((a, h) => a + h.value, 0)) * 100)).toBe(Math.round(m.value * 100)); }
   expect(cents).toBe(Math.round((await broker.account()).equity * 100)); expect(await loadDashboard(store, deps.config, { kind: "family", token: "2" }, clock.now(), "k")).toEqual({ ok: false, reason: "not-found" });
 });
+
+it("CLK-11 a longer window moves stored sell-by dates out, so nothing is sold or blocked on the old end", async () => {
+  clock.set("2026-12-17T14:55:00Z"); good("AAAA"); await at("2026-12-17T15:00:00Z");
+  expect((await byTicker("AAAA"))!.deadlineSession).toBe("2026-12-18");
+  deps.config = { ...deps.config, end: "2026-12-27" };
+  await at("2026-12-18T20:30:00Z");
+  expect((await byTicker("AAAA"))!).toMatchObject({ status: "open", deadlineSession: "2026-12-21" });
+});

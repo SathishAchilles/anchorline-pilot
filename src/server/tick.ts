@@ -3,7 +3,7 @@ import type { Article, CostRow, Decision, EmailRecord, Policy, Report, RuleChang
 import { DEFAULT_POLICY } from "../core/policy";
 import { buildWindow, currentSession, deadlineFor } from "../core/window";
 import { bannedWhy, capTrims, sizeBuy } from "../core/risk";
-import { dueExits } from "../core/exits";
+import { dueExits, sellBy } from "../core/exits";
 import { applyOutcome, newSource, scoreChangeOf } from "../core/scoring";
 import { selectSignals } from "../core/decide";
 import { applyChange } from "../core/rules";
@@ -89,6 +89,21 @@ async function run(deps: Deps): Promise<TickResult> {
     trades.set(next.id, next); return next;
   };
   for (const t of [...trades.values()]) if (ACTIVE.has(t.status)) await sync(t);
+
+  // Stored sell-by dates follow the current rules and window, so the dashboard and re-buy checks never use a stale one.
+  if (win.sessions.length) {
+    const all = [...trades.values()];
+    for (const t of all) {
+      if (!ACTIVE.has(t.status) || !t.entrySession || t.exitReason === "unexplained-position") continue;
+      const due = sellBy(t, all, policy, win.sessions, sessions);
+      if (due !== t.deadlineSession) { const next = { ...t, deadlineSession: due }; trades.set(t.id, next); await store.put("trade", t.id, next); }
+    }
+    for (const s of await store.all<Trade>("shadow")) {
+      if (s.status !== "open" || !s.entrySession) continue;
+      const due = deadlineFor(s.entrySession, policy, sessions, win.sessions);
+      if (due !== s.deadlineSession) await store.put("shadow", s.id, { ...s, deadlineSession: due });
+    }
+  }
 
   const working = positions.length ? new Set((await broker.openOrders()).map((o) => o.ticker)) : new Set<string>();
   for (const p of positions) {
