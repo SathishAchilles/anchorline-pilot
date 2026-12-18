@@ -1,6 +1,7 @@
 import type { Account, Article, CostRow, Decision, EmailRecord, Iso, Policy, Position, RuleChange, Session, SessionDate, Trade } from "./types";
 import { sellBy } from "./exits";
 import { buildWindow, sessionOf } from "./window";
+import { formatWhen, type ScheduledRule } from "./schedule";
 
 export interface ReportData {
   kind: "daily" | "final";
@@ -16,6 +17,8 @@ export interface ReportData {
   account: Account; policy: Policy;
   /** All of them: only those since the last report are shown. */
   rules: RuleChange[]; emails: EmailRecord[];
+  /** Changes Karthik dated for later: pending ones are listed until they start. */
+  scheduled?: ScheduledRule[];
   /** Every cost row so far. */
   costs: CostRow[];
   /** Outages, failed sales, missed deadlines: one plain sentence each. */
@@ -129,7 +132,11 @@ export function buildReport(d: ReportData): { subject: string; text: string } {
     const keys = Object.keys(r.after) as (keyof Policy)[];
     const detail = keys.map((k) => `${RULE_NAMES[k] ?? k}: ${ruleValue(r.before[k])} to ${ruleValue(r.after[k])}`).join("; ");
     const high = (r.after.capPct ?? 0) > BRIEF_CAP_PCT ? ` Please note: this is above the ${BRIEF_CAP_PCT}% in the original brief.` : "";
-    return `From ${istTime(r.at)}: ${sentence(r.summary)}${detail ? ` ${detail}.` : ""}${high}`;
+    return `From ${istTime(r.effectiveAt ?? r.at)}: ${sentence(r.summary)}${detail ? ` ${detail}.` : ""}${high}`;
+  }));
+  add("Rule changes waiting to start", (d.scheduled ?? []).filter((r) => r.status === "pending").sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((r) => {
+    const detail = (Object.keys(r.changes) as (keyof Policy)[]).map((k) => `${RULE_NAMES[k] ?? k}: ${ruleValue(d.policy[k])} to ${ruleValue(r.changes[k])}`).join("; ");
+    return `From ${formatWhen(r.startsAt)}${r.endsAt ? ` until ${formatWhen(r.endsAt)}` : ""}: ${sentence(r.summary)}${detail ? ` ${detail}.` : ""} The current rules apply until then.`;
   }));
   const email = (e: EmailRecord) => `From ${mask(e.from)}, subject "${short(mask(e.subject))}": ${sentence(mask(e.why))}`;
   add("Emails we did not act on", emails.filter((e) => e.verdict === "ignored" || e.verdict === "unauthenticated").map(email));

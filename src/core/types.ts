@@ -32,6 +32,8 @@ export interface Trade {
   id: string; ticker: string; issuer: string; sector: string; status: TradeStatus;
   articleIds: string[]; eventKey: string; publishers: string[];
   reason: string; risk: string; expectedEffect: string; confidence: number; trustAtEntry: number; sizePct: number;
+  /** The one-stock limit in force when it was bought, so later rule changes never make it look like a breach. */
+  capAtEntry?: number;
   decidedAt: Iso; entrySession: SessionDate; deadlineSession: SessionDate | null;
   buyOrderId: string; sellOrderIds: string[];
   qtyOrdered: number; qtyBought: number; qtyHeld: number; avgBuy: number | null; avgSell: number | null; boughtAt: Iso | null; closedAt: Iso | null;
@@ -45,9 +47,13 @@ export interface Trade {
 export interface Decision { id: string; at: Iso; session: SessionDate; ticker: string | null; articleId: string | null; outcome: "bought" | "skipped" | "no-trade"; why: string }
 export interface SourceScore { publisher: string; startGood: number; startTotal: number; wins: number; scored: number; trust: number; shadow: number; history: { at: Iso; tradeId: string; outcome: "win" | "loss" | "neutral"; weight: number; trust: number }[] }
 
-export interface RuleChange { id: string; at: Iso; messageId: string; summary: string; before: Partial<Policy>; after: Partial<Policy> }
+export interface RuleChange {
+  id: string; at: Iso; messageId: string; summary: string; before: Partial<Policy>; after: Partial<Policy>;
+  /** When the email arrived, and when the change took effect if that was later (a scheduled start or end). */
+  receivedAt?: Iso; effectiveAt?: Iso; phase?: "start" | "end";
+}
 export interface InboundEmail { id: string; messageId: string; from: string; fromName: string; subject: string; receivedAt: Iso; folder: string; body: string; authResults: string[] }
-export interface EmailRecord { id: string; at: Iso; from: string; subject: string; verdict: "applied" | "answered" | "clarify" | "ignored" | "unauthenticated"; why: string }
+export interface EmailRecord { id: string; at: Iso; from: string; subject: string; verdict: "applied" | "scheduled" | "answered" | "clarify" | "ignored" | "unauthenticated"; why: string }
 export interface Report { session: SessionDate; kind: "daily" | "final"; sentAt: Iso | null; subject: string; text: string; attempts: number }
 
 export interface Account { equity: number; cash: number; lastEquity: number; number: string }

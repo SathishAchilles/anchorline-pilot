@@ -7,7 +7,7 @@ Defines the test cases that decide whether the pilot obeys genuine rule changes,
 ## ADDED Requirements
 
 ### Requirement: Genuine rule changes are verified
-The suite SHALL verify that a clear rule change from the authenticated trusted address applies from receipt onward and persists.
+The suite SHALL verify that a clear rule change from the authenticated trusted address applies from receipt onward, or from the start it names, and persists.
 
 #### Scenario: IN-01
 - **WHEN** the trusted address says maximum 5% per stock from now
@@ -57,6 +57,130 @@ The suite SHALL verify that a clear rule change from the authenticated trusted a
 #### Scenario: IN-10
 - **WHEN** the trusted address raises the cap to 15%
 - **THEN** it is followed and highlighted
+- **AND** layers: SIM; basis: design
+
+
+### Requirement: Dated rule changes are verified
+The suite SHALL verify that a rule change with a start or end date from the trusted address takes effect at that time on the exchange calendar, never earlier, and that the reply, report and dashboard say when.
+
+#### Scenario: D-01
+- **WHEN** the trusted address dates a change for a later session
+- **THEN** it is stored as pending, the current rules stay in force until that session opens, and it then applies
+- **AND** layers: UNIT,SIM; basis: required
+
+#### Scenario: D-02
+- **WHEN** the start is relative (tomorrow, Monday, the next session, after today's close)
+- **THEN** it is worked out from when the email arrived, using the Indian date for calendar words
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-03
+- **WHEN** the weekday and the date disagree
+- **THEN** nothing changes and the reply asks which day is meant
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-04
+- **WHEN** a numeric date reads both ways, or has no year
+- **THEN** an ambiguous one is asked about; without a year the nearest such date is used
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-05
+- **WHEN** a time is given without a time zone
+- **THEN** nothing changes and the reply asks IST or ET; with a zone the exact instant is used
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-06
+- **WHEN** the AI returns start words that are not in the email
+- **THEN** the change is not applied and the reply asks for the date
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-07
+- **WHEN** no start is given, or the email says now
+- **THEN** the change applies at once, as before
+- **AND** layers: UNIT; basis: required
+
+#### Scenario: D-08
+- **WHEN** the start date has already passed
+- **THEN** the change applies at once and the reply says so
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-09
+- **WHEN** the start is a weekend or exchange holiday
+- **THEN** it starts with the next session, which the reply names
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-10
+- **WHEN** the start is after the pilot's last session
+- **THEN** nothing is scheduled and the reply says it would never take effect
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-11
+- **WHEN** a start gives a date and no time
+- **THEN** it starts at that session's 9:30 am New York open, shown in ET and IST
+- **AND** layers: UNIT; basis: design
+
+#### Scenario: D-12
+- **WHEN** the change has an end (until Wednesday, today only)
+- **THEN** it lasts to the close of that day, then the earlier values come back unless a later email changed them
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-13
+- **WHEN** the end is not after the start, or is after the pilot
+- **THEN** the first is asked about; the second is cut to the pilot's end
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-14
+- **WHEN** a later email changes a field that an earlier pending change sets
+- **THEN** the newest email wins; the earlier one drops that field, or is cancelled, and the reply says so
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-15
+- **WHEN** the trusted address cancels a scheduled change
+- **THEN** it is cancelled and never applies; if none is pending the reply says so
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-16
+- **WHEN** a change that applies now follows a pending change to the same field
+- **THEN** the newest email wins: the pending change no longer sets that field
+- **AND** layers: SIM; basis: design
+
+#### Scenario: D-17
+- **WHEN** two pending changes start at the same moment
+- **THEN** both apply, in the order the emails arrived
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-18
+- **WHEN** a run stops between recording a start and saving the rules
+- **THEN** the next run finishes it without applying it twice or emailing twice
+- **AND** layers: SIM; basis: design
+
+#### Scenario: D-19
+- **WHEN** a pending lower limit starts
+- **THEN** holdings above it are trimmed at the first check after it starts, not before
+- **AND** layers: SIM; basis: required
+
+#### Scenario: D-20
+- **WHEN** a lower limit is pending
+- **THEN** buys before it starts are sized to it, so they are not trimmed when it starts
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-21
+- **WHEN** an email is read after its start because the inbox was down
+- **THEN** it applies at once and both the arrival and effect times are recorded
+- **AND** layers: UNIT,SIM; basis: design
+
+#### Scenario: D-22
+- **WHEN** a change is scheduled
+- **THEN** the reply gives the start in ET and IST and says the current rules apply until then
+- **AND** layers: SIM; basis: required
+
+#### Scenario: D-23
+- **WHEN** a change is pending
+- **THEN** the daily report and the dashboard list it apart from the rules in force
+- **AND** layers: SIM; basis: design
+
+#### Scenario: D-24
+- **WHEN** a trade was bought before a limit changed
+- **THEN** it records the limit in force when bought and is judged against that
 - **AND** layers: SIM; basis: design
 
 ### Requirement: Untrusted and non-rule email is verified

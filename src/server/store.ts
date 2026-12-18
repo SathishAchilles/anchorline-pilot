@@ -1,7 +1,7 @@
 import postgres from "postgres";
 
 /** Small document store. Every write is durable before the caller continues, which the order flow relies on. */
-export type Kind = "trade" | "shadow" | "article" | "signal" | "decision" | "source" | "rule" | "policy" | "email" | "report" | "snapshot" | "cost" | "job" | "alert" | "order" | "meta";
+export type Kind = "trade" | "shadow" | "article" | "signal" | "decision" | "source" | "rule" | "policy" | "email" | "report" | "snapshot" | "cost" | "job" | "alert" | "order" | "scheduled" | "meta";
 export interface Store {
   get<T>(kind: Kind, id: string): Promise<T | null>;
   put(kind: Kind, id: string, data: unknown): Promise<void>;

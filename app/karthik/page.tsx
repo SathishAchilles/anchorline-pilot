@@ -20,7 +20,7 @@ const FILTERS: Record<string, { label: string; test: (t: TradeView) => boolean }
   lost: { label: "Sold at a loss", test: (t) => t.status === "closed" && t.realisedPnl < 0 },
 };
 const VERDICT: Record<EmailRecord["verdict"], string> = {
-  applied: "Rule changed", answered: "Answered", clarify: "Asked a question back", ignored: "Ignored", unauthenticated: "Rejected, sender not proved",
+  applied: "Rule changed", scheduled: "Rule change scheduled", answered: "Answered", clarify: "Asked a question back", ignored: "Ignored", unauthenticated: "Rejected, sender not proved",
 };
 const newest = <T,>(rows: T[], key: (r: T) => string) => [...rows].sort((a, b) => (key(a) < key(b) ? 1 : -1));
 function bySession<T>(rows: T[], key: (r: T) => string) {
@@ -90,9 +90,16 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
             <div className="split">
               <dl className="rules">{ruleKeys.map((k) => <div key={k} data-testid="active-rule"><dt>{RULES[k].label}</dt><dd>{showRule(k, d.policy[k])}</dd></div>)}</dl>
               <div>
+                {d.scheduledRules.length > 0 && <>
+                  <h3>Waiting to start</h3>
+                  <ol className="lines stack">{d.scheduledRules.map((r) => (
+                    <li key={r.id} data-testid="scheduled-rule"><time dateTime={r.startsAt}>{istStamp(r.startsAt)}</time><div><p>{r.summary}</p>
+                      <p className="muted">{ruleKeys.filter((k) => k in r.changes).map((k) => `${RULES[k].label}: ${showRule(k, d.policy[k])} will become ${showRule(k, r.changes[k])}.`).join(" ")}{r.endsAt && ` Until ${istStamp(r.endsAt)}.`} The rules above apply until then.</p></div></li>
+                  ))}</ol>
+                </>}
                 <h3>Changes</h3>
-                {d.ruleChanges.length === 0 ? <p>No rule has changed since the start.</p> : <ol className="lines stack">{newest(d.ruleChanges, (c) => c.at).map((c) => (
-                  <li key={c.id}><time dateTime={c.at}>{istStamp(c.at)}</time><div><p>{c.summary}</p>
+                {d.ruleChanges.length === 0 ? <p>No rule has changed since the start.</p> : <ol className="lines stack">{newest(d.ruleChanges, (c) => c.effectiveAt ?? c.at).map((c) => (
+                  <li key={c.id}><time dateTime={c.effectiveAt ?? c.at}>{istStamp(c.effectiveAt ?? c.at)}</time><div><p>{c.summary}</p>
                     <p className="muted">{ruleKeys.filter((k) => k in c.after).map((k) => `${RULES[k].label}: ${showRule(k, c.before[k])} became ${showRule(k, c.after[k])}.`).join(" ")}{c.requestedBy && ` Asked for by ${c.requestedBy}.`}</p></div></li>
                 ))}</ol>}
               </div>

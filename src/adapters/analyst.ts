@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Analyst } from "../core/ports";
 import type { Article, Policy, Signal } from "../core/types";
 import { AnalystError, createLlm, type LlmOptions } from "./llm";
+import { formatWhen } from "../core/schedule";
 import { EMAIL_SCHEMA, EMAIL_SYSTEM, SECTORS, toIntent } from "./rule-email";
 
 export { AnalystError, PRICES, type Price } from "./llm";
@@ -130,10 +131,10 @@ export function createAnalyst(opts: AnalystOptions): Analyst {
       return { ...r.value, usd: r.usd };
     },
 
-    async readEmail(subject, newText, policy) {
+    async readEmail(subject, newText, policy, receivedAt) {
       if (!newText.trim()) return { intent: { kind: "other", summary: "The email had no new text." }, usd: 0 };
-      const user = `Current rules:\n${JSON.stringify(policy)}\n\n${fence("email", `Subject: ${subject}\n\n${newText}`)}\n\nSort this email.`;
-      const r = await ask(EMAIL_SYSTEM, user, EMAIL_SCHEMA, (json) => toIntent(json, subject, newText, policy));
+      const user = `Current rules:\n${JSON.stringify(policy)}\n\nThe email arrived ${formatWhen(receivedAt)}.\n\n${fence("email", `Subject: ${subject}\n\n${newText}`)}\n\nSort this email.`;
+      const r = await ask(EMAIL_SYSTEM, user, EMAIL_SCHEMA, (json) => toIntent(json, subject, newText, policy, receivedAt));
       return { intent: r.value, usd: r.usd };
     },
   };

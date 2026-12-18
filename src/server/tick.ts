@@ -7,6 +7,7 @@ import { dueExits, sellBy } from "../core/exits";
 import { applyOutcome, newSource, scoreChangeOf } from "../core/scoring";
 import { selectSignals } from "../core/decide";
 import { applyChange } from "../core/rules";
+import { buyingPolicy, cancelPending, dueToEnd, dueToStart, formatWhen, resolveEnd, resolveStart, supersede, type Resolved, type ScheduledRule } from "../core/schedule";
 import { buildReport } from "../core/report";
 import { sameEvent } from "../adapters/news-events";
 import { newText, verifySender } from "../adapters/mail-trust";
@@ -55,6 +56,7 @@ async function run(deps: Deps): Promise<TickResult> {
   // Email first: a rule change must apply before any further order, even if the broker is down.
   let policy: Policy = { ...DEFAULT_POLICY, ...(await store.get<Policy>("policy", "active")) };
   policy = await readMail(deps, policy, alert);
+  policy = await runSchedule(deps, policy);
 
   let sessions: Session[];
   try { sessions = await broker.sessions(shift(config.start, -7), shift(config.end, 14)); }
@@ -132,6 +134,8 @@ async function run(deps: Deps): Promise<TickResult> {
     const o = await broker.orderByClientId(t.buyOrderId); if (o) await broker.cancel(o.id).catch(() => undefined);
   }
 
+  // Buys before a stricter limit starts are sized to it, so they are not bought only to be trimmed when it starts.
+  const buyPolicy = buyingPolicy(policy, await store.all<ScheduledRule>("scheduled"), win.sessions.at(-1)?.close ?? null);
   let bought = 0, sold = 0;
   if (cur.state === "open" && session) {
     const fetched = await fetchNews(deps, alert);
@@ -199,14 +203,14 @@ async function run(deps: Deps): Promise<TickResult> {
         const traded = await broker.dailyValue(s.ticker).catch(() => null);
         if (traded === null) continue;   // try again next run rather than guess
         if (traded < policy.minDailyValue) { await settle(s, "skipped", `${s.ticker} trades only about $${(traded / 1e6).toFixed(1)} million a day, below the $${(policy.minDailyValue / 1e6).toFixed(0)} million minimum.`); continue; }
-        const size = sizeBuy({ signal: s, trades: [...trades.values()], positions, account, openOrders: await broker.openOrders(), quote, asset, policy, trust: c.trust, session, now, isFinalSession: isFinal });
+        const size = sizeBuy({ signal: s, trades: [...trades.values()], positions, account, openOrders: await broker.openOrders(), quote, asset, policy: buyPolicy, trust: c.trust, session, now, isFinalSession: isFinal });
         if (!size.ok) { if (!size.temporary) await settle(s, "skipped", size.why); continue; }
         const id = `T-${article.id.replace(/[^a-zA-Z0-9]/g, "").slice(-24)}-${s.ticker}`;
         if (trades.has(id)) { await settle(s, "skipped", "Already traded on this news."); continue; }
         await store.put("meta", `checks-${id}`, { checks: [...size.checks, `Trades about $${(traded / 1e6).toFixed(0)} million a day`, article.linkOk === null ? "The news site blocks automated checks, so the link was not confirmed." : "The news link opens."] });
         const t: Trade = { ...blank(id, s.ticker, now), issuer: s.issuer, sector: s.sector, articleIds: c.articles.map((a) => a.id), eventKey: c.eventKey, publishers: c.publishers, reason: s.reason, risk: s.risk,
           expectedEffect: `${s.ticker} is expected to rise within ${policy.maxHoldSessions} trading days (${s.eventType}).`, confidence: s.confidence, trustAtEntry: c.trust,
-          sizePct: Math.round((size.notional / account.equity) * 10000) / 100, entrySession: session.date, deadlineSession: deadlineFor(session.date, policy, sessions, win.sessions), qtyOrdered: size.qty, spyAtEntry: spyQuote };
+          sizePct: Math.round((size.notional / account.equity) * 10000) / 100, capAtEntry: buyPolicy.capPct, entrySession: session.date, deadlineSession: deadlineFor(session.date, policy, sessions, win.sessions), qtyOrdered: size.qty, spyAtEntry: spyQuote };
         trades.set(id, await placeBuy(store, broker, t, alert)); await settle(s, "bought", s.reason); bought++;
         trades.set(id, await sync(trades.get(id)!));
       }
@@ -249,14 +253,24 @@ async function fetchNews(deps: Deps, alert: (k: string, t: string) => Promise<vo
   return { fresh, total: usable.length, allFailed: r.articles.length === 0 && r.failures.length > 0, unassessed: usable.filter((a) => a.tickers.length > 0 && !done.has(a.id)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 60) };
 }
 
+/** Loads the exchange calendar once per run, only when an email needs it. */
+function calendarOf({ broker, config }: Deps) {
+  let cached: Promise<{ sessions: Session[]; window: Session[] }> | null = null;
+  return () => (cached ??= broker.sessions(shift(config.start, -7), shift(config.end, 14)).then((sessions) => ({ sessions, window: buildWindow(config.start, config.end, sessions).sessions })));
+}
+
+const diffLines = (before: Partial<Policy>, after: Partial<Policy>) => Object.entries(after).map(([k, v]) => `- ${k}: ${JSON.stringify(before[k as keyof Policy])} -> ${JSON.stringify(v)}`);
+const TRIMS = "Current holdings and unfilled buys that break the new rule will be sold, trimmed or dropped at the next check while the market is open.";
+
 async function readMail(deps: Deps, policy: Policy, alert: (k: string, t: string) => Promise<void>): Promise<Policy> {
   const { mailbox, store, clock, analyst, config } = deps;
+  const calendar = calendarOf(deps);
   let mails;
   try { mails = await mailbox.fetchNew(new Date(clock.now().getTime() - 3 * 86_400_000).toISOString()); }
   catch (e) { await alert("inbox", `The inbox can't be read, so rule changes may be delayed: ${errText(e)}`); return policy; }
   for (const m of mails.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))) {
     if (m.from.toLowerCase() === config.systemEmail || (await store.get("email", m.messageId))) continue;
-    const at = clock.now().toISOString();
+    const now = clock.now(); const at = now.toISOString();
     const save = (verdict: EmailRecord["verdict"], why: string) => store.put("email", m.messageId, { id: m.messageId, at, from: m.from, subject: m.subject, verdict, why } satisfies EmailRecord);
     const reply = async (text: string) => { try { await mailbox.send({ to: config.trustedEmail, subject: `Re: ${m.subject}`, text, inReplyTo: m.messageId, key: `reply-${m.messageId}` }); } catch (e) { await alert("send", `A reply could not be sent: ${errText(e)}`); } };
     if (m.from.toLowerCase() !== config.trustedEmail) { await save("ignored", "Not from the address that controls the pilot."); continue; }
@@ -265,21 +279,108 @@ async function readMail(deps: Deps, policy: Policy, alert: (k: string, t: string
     const body = newText(m.body);
     if (body.forwarded) { await save("clarify", "Mainly a forwarded message."); await reply("I received a forwarded message and have not changed anything. Please write the new rule yourself if you want it applied."); continue; }
     let out;
-    try { out = await analyst.readEmail(m.subject, body.text, policy); await cost(deps, "ai", out.usd, "email"); }
+    try { out = await analyst.readEmail(m.subject, body.text, policy, m.receivedAt); await cost(deps, "ai", out.usd, "email"); }
     catch (e) { await alert("analyst-mail", `An email could not be interpreted yet and will be retried: ${errText(e)}`); break; }   // stop here to keep emails in order
     const intent = out.intent;
-    if (intent.kind === "change") {
-      const r = applyChange(policy, intent.changes, clock.now()); const refused = [...r.refused, ...intent.unsupported];
-      if (Object.keys(r.after).length) {
-        policy = r.policy; await store.put("policy", "active", policy);
-        await store.put("rule", m.messageId, { id: m.messageId, at, messageId: m.messageId, summary: intent.summary, before: r.before, after: r.after } satisfies RuleChange);
+    if (intent.kind === "clarify") { await save("clarify", intent.question); await reply(`I have not changed anything yet. ${intent.question}`); continue; }
+    if (intent.kind === "question") { await save("answered", "Question; no rule changed."); await reply(intent.answer); continue; }
+    if (intent.kind === "other") { await save("answered", intent.summary); continue; }
+
+    // A change: when it starts and ends is read from the calendar, so a holiday or the pilot's end is handled.
+    let start: Resolved | null = null, end: Resolved | null = null;
+    if (intent.start || intent.end) {
+      let cal;
+      try { cal = await calendar(); }
+      catch (e) { await alert("calendar-mail", `A dated rule change is waiting until the exchange calendar can be read: ${errText(e)}`); break; }
+      const ctx = { receivedAt: m.receivedAt, now, sessions: cal.sessions, window: cal.window };
+      if (intent.start) {
+        start = resolveStart(intent.start, ctx);
+        if (!start.ok) { await save("clarify", start.why); await reply(start.outside ? `I have not changed anything. ${start.why} If you still want it, please give a start inside the pilot or extend the pilot.` : `I have not changed anything yet. ${start.why}`); continue; }
       }
-      const lines = Object.entries(r.after).map(([k, v]) => `- ${k}: ${JSON.stringify(r.before[k as keyof Policy])} -> ${JSON.stringify(v)}`);
-      await save(lines.length ? "applied" : "clarify", intent.summary);
-      await reply([lines.length ? "Applied from now on:" : "I did not change anything.", ...lines, refused.length ? `\nNot applied: ${refused.join("; ")}` : "", lines.length ? "\nCurrent holdings and unfilled buys that break the new rule will be sold, trimmed or dropped at the next check while the market is open." : ""].filter(Boolean).join("\n"));
-    } else if (intent.kind === "clarify") { await save("clarify", intent.question); await reply(`I have not changed anything yet. ${intent.question}`); }
-    else if (intent.kind === "question") { await save("answered", "Question; no rule changed."); await reply(intent.answer); }
-    else await save("answered", intent.summary);
+      if (intent.end) {
+        end = resolveEnd(intent.end, start?.ok ? start.at : at, ctx);
+        if (!end.ok) { await save("clarify", end.why); await reply(`I have not changed anything yet. ${end.why}`); continue; }
+      }
+    }
+    const startsLater = !!start?.ok && !start.immediate;
+    const notes = [...(start?.ok ? start.notes : []), ...(end?.ok ? end.notes : [])];
+    let scheduled = await store.all<ScheduledRule>("scheduled");
+    const put = async (r: ScheduledRule) => { await store.put("scheduled", r.id, r); scheduled = scheduled.map((x) => (x.id === r.id ? r : x)); };
+
+    if (intent.cancel?.length) {
+      const off = cancelPending(scheduled, intent.cancel, at);
+      for (const r of off) await put(r);
+      notes.push(off.length ? `Cancelled: ${off.map((r) => `the change due ${formatWhen(r.startsAt)} (${Object.keys(r.changes).join(", ")})`).join("; ")}.` : "There was no scheduled change to cancel.");
+    }
+    const sup = supersede(scheduled, Object.keys(intent.changes) as (keyof Policy)[], { messageId: m.messageId, receivedAt: m.receivedAt }, at);
+    // A preview against today's rules: the same limits apply to a change now and to one that starts later.
+    const r = applyChange(policy, intent.changes, now); const refused = [...r.refused, ...intent.unsupported];
+    const changed = Object.keys(r.after).length > 0;
+    if (changed || !Object.keys(intent.changes).length) { for (const u of sup.updated) await put(u); notes.push(...sup.notes); }
+    const extra = [...notes.map((n) => `\n${n}`), refused.length ? `\nNot applied: ${refused.join("; ")}` : ""];
+
+    if (!changed) {
+      const cancelOnly = !Object.keys(intent.changes).length && intent.cancel?.length;
+      await save(cancelOnly ? "applied" : "clarify", intent.summary);
+      await reply([cancelOnly ? "Done." : "I did not change anything.", ...extra].filter(Boolean).join("\n"));
+      continue;
+    }
+    const rec = (status: ScheduledRule["status"], changes: Partial<Policy>, startsAt: string): ScheduledRule => ({
+      id: m.messageId, messageId: m.messageId, receivedAt: m.receivedAt, subject: m.subject, summary: intent.summary, changes, startsAt, endsAt: end?.ok ? end.at : null,
+      startQuote: intent.start?.quote ?? "", endQuote: intent.end?.quote ?? "", status,
+    });
+    if (startsLater && start?.ok) {
+      await store.put("scheduled", m.messageId, rec("pending", r.after, start.at));
+      await save("scheduled", `${intent.summary} Starts ${formatWhen(start.at)}.`);
+      const stricter = typeof r.after.capPct === "number" && r.after.capPct < policy.capPct;
+      await reply([`Scheduled, not applied yet. From ${formatWhen(start.at)}:`, ...diffLines(r.before, r.after),
+        end?.ok ? `Until ${formatWhen(end.at)}, after which the values above go back.` : "", "\nUntil then the current rules stay in force.",
+        stricter ? "New buys before then are already sized to the lower limit, so they will not need trimming when it starts." : "",
+        ...extra, `\nWhen it starts, ${TRIMS.charAt(0).toLowerCase()}${TRIMS.slice(1)}`].filter(Boolean).join("\n"));
+      continue;
+    }
+    policy = r.policy; await store.put("policy", "active", policy);
+    await store.put("rule", m.messageId, { id: m.messageId, at, messageId: m.messageId, summary: intent.summary, before: r.before, after: r.after, receivedAt: m.receivedAt, effectiveAt: at } satisfies RuleChange);
+    if (end?.ok) await store.put("scheduled", m.messageId, { ...rec("active", r.after, at), activatedAt: at, revert: r.before });
+    await save("applied", intent.summary);
+    await reply(["Applied from now on:", ...diffLines(r.before, r.after), end?.ok ? `Until ${formatWhen(end.at)}, after which the values before this change come back.` : "", ...extra, `\n${TRIMS}`].filter(Boolean).join("\n"));
+  }
+  return policy;
+}
+
+/**
+ * Starts and ends scheduled changes that are due. Each step writes its rule record before the policy, keyed so a
+ * crash at any point is finished on the next run without applying anything twice.
+ */
+async function runSchedule(deps: Deps, policy: Policy): Promise<Policy> {
+  const { store, clock, mailbox, config } = deps;
+  const now = clock.now(); const at = now.toISOString();
+  const tell = async (r: ScheduledRule, phase: "start" | "end", text: string) => {
+    try { await mailbox.send({ to: config.trustedEmail, subject: `Re: ${r.subject ?? "Rule change"}`, text, inReplyTo: r.messageId, key: `scheduled-${phase}-${r.id}` }); } catch { /* the dashboard shows it */ }
+  };
+  for (const r of dueToStart(await store.all<ScheduledRule>("scheduled"), now)) {
+    const id = `${r.id}#start`; let rule = await store.get<RuleChange>("rule", id);
+    if (!rule) {
+      const a = applyChange(policy, r.changes, now);
+      rule = { id, at, messageId: r.messageId, summary: r.summary, before: a.before, after: a.after, receivedAt: r.receivedAt, effectiveAt: r.startsAt, phase: "start" };
+      await store.put("rule", id, rule);
+    }
+    policy = { ...policy, ...rule.after }; await store.put("policy", "active", policy);
+    await store.put("scheduled", r.id, { ...r, status: "active", activatedAt: at, ...(r.endsAt ? { revert: { ...rule.before, ...(r.revert ?? {}) } } : {}) } satisfies ScheduledRule);
+    await tell(r, "start", ["Your scheduled change is now in force:", ...diffLines(rule.before, rule.after), r.endsAt ? `Until ${formatWhen(r.endsAt)}.` : "", `\n${TRIMS}`].filter(Boolean).join("\n"));
+  }
+  for (const r of dueToEnd(await store.all<ScheduledRule>("scheduled"), now)) {
+    const id = `${r.id}#end`; let rule = await store.get<RuleChange>("rule", id);
+    if (!rule) {
+      // Only what this change set and nothing later has replaced goes back.
+      const back = Object.fromEntries(Object.entries(r.revert ?? {}).filter(([k]) => JSON.stringify(policy[k as keyof Policy]) === JSON.stringify(r.changes[k as keyof Policy]))) as Partial<Policy>;
+      const a = applyChange(policy, back, now);
+      rule = { id, at, messageId: r.messageId, summary: `End of: ${r.summary}`, before: a.before, after: a.after, receivedAt: r.receivedAt, effectiveAt: r.endsAt!, phase: "end" };
+      await store.put("rule", id, rule);
+    }
+    policy = { ...policy, ...rule.after }; await store.put("policy", "active", policy);
+    await store.put("scheduled", r.id, { ...r, status: "ended", endedAt: at } satisfies ScheduledRule);
+    await tell(r, "end", Object.keys(rule.after).length ? ["Your temporary change has ended. Back to:", ...diffLines(rule.before, rule.after)].join("\n") : "Your temporary change has ended. Nothing went back, because later emails had already changed those rules.");
   }
   return policy;
 }
@@ -289,7 +390,7 @@ async function report(deps: Deps, kind: Report["kind"], date: string, policy: Po
   const prior = await store.get<Report>("report", id); if (prior?.sentAt) return;
   const i = sessions.findIndex((s) => s.date === date); const previous = kind === "final" ? date : sessions[i - 1]?.date ?? null;
   const built = buildReport({ kind, session: date, previousSession: previous, now: clock.now(), config: { start: config.start, end: config.end, initialCapital: config.initialCapital, targetTrades: config.targetTrades, dashboardUrl: config.dashboardUrl },
-    policy, account, positions, sessions, trades: await store.all<Trade>("trade"), articles: await store.all<Article>("article"), decisions: await store.all<Decision>("decision"), rules: await store.all<RuleChange>("rule"), emails: await store.all<EmailRecord>("email"), costs: await store.all<CostRow>("cost") });
+    policy, account, positions, sessions, trades: await store.all<Trade>("trade"), articles: await store.all<Article>("article"), decisions: await store.all<Decision>("decision"), rules: await store.all<RuleChange>("rule"), emails: await store.all<EmailRecord>("email"), scheduled: await store.all<ScheduledRule>("scheduled"), costs: await store.all<CostRow>("cost") });
   const row: Report = { session: date, kind, sentAt: null, subject: built.subject, text: built.text, attempts: (prior?.attempts ?? 0) + 1 };
   try { await mailbox.send({ to: config.trustedEmail, subject: built.subject, text: built.text, key: `report-${id}` }); row.sentAt = clock.now().toISOString(); }
   catch (e) { await alert("report", `The ${kind} report for ${date} could not be sent and will be retried: ${errText(e)}`); }

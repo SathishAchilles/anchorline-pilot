@@ -205,7 +205,7 @@ function build(scenario: Scenario, view: DashboardView): DashboardResult<Dashboa
     }
     case "karthik": return { ok: true, data: {
       kind: "karthik", ...base, portfolio, trades: empty ? [] : TRADES, notTraded: empty ? [] : NOT_TRADED, policy: empty ? DEFAULT_POLICY : POLICY,
-      ruleChanges: empty ? [] : RULE_CHANGES, emails: empty ? [] : EMAILS, sources: empty ? [] : SOURCES, reports: empty ? [] : REPORTS, costs: empty ? [] : COSTS,
+      scheduledRules: [], ruleChanges: empty ? [] : RULE_CHANGES, emails: empty ? [] : EMAILS, sources: empty ? [] : SOURCES, reports: empty ? [] : REPORTS, costs: empty ? [] : COSTS,
     } };
   }
 }

@@ -1,4 +1,5 @@
 import { DEFAULT_POLICY } from "../core/policy";
+import type { ScheduledRule } from "../core/schedule";
 import type { Account, Article, CostRow, Decision, EmailRecord, Policy, Position, Report, RuleChange, Session, Snapshot, SourceScore, Trade } from "../core/types";
 import type { PilotConfig } from "./config";
 import type { Comparison, DailyCost, DashboardData, DashboardFailure, DashboardView, PortfolioTotals } from "./dashboard-types";
@@ -48,6 +49,7 @@ export async function loadDashboard(store: Store, config: PilotConfig, view: Das
     return { ok: true, data: { kind: "anand", ...base, portfolio, comparison, risk: riskNow(live, held, pilot, policy) } };
   }
   const [articles, decisions, rules, emails, sources, reports, costs] = await Promise.all([store.all<Article>("article"), store.all<Decision>("decision"), store.all<RuleChange>("rule"), store.all<EmailRecord>("email"), store.all<SourceScore>("source"), store.all<Report>("report"), store.all<CostRow>("cost")]);
+  const scheduledRules = (await store.all<ScheduledRule>("scheduled")).filter((r) => r.status === "pending").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const byId = new Map(articles.map((a) => [a.id, a])); const price = new Map((live?.positions ?? []).map((p) => [p.ticker, p.price]));
   const views = await Promise.all(trades.map(async (x) => {
     const c = await store.get<{ checks: string[] }>("meta", `checks-${x.id}`); const lastPrice = x.qtyHeld > 0 ? price.get(x.ticker) ?? null : null;
@@ -59,7 +61,8 @@ export async function loadDashboard(store: Store, config: PilotConfig, view: Das
   const newest = <T>(xs: T[], k: (x: T) => string) => [...xs].sort((a, b) => k(b).localeCompare(k(a)));
   return { ok: true, data: { kind: "karthik", ...base, portfolio, trades: newest(views, (x) => x.decidedAt), policy,
     notTraded: newest(decisions.filter((d) => d.outcome !== "bought"), (d) => d.at).slice(0, 1500).map((d) => ({ ...d, article: d.articleId ? byId.get(d.articleId) ?? null : null })),
-    ruleChanges: newest(rules, (r) => r.at).map((r) => ({ ...r, requestedBy: emails.find((e) => e.id === r.messageId)?.from === config.trustedEmail ? "Investment head" : null })),
+    scheduledRules,
+    ruleChanges: newest(rules, (r) => r.effectiveAt ?? r.at).map((r) => ({ ...r, requestedBy: emails.find((e) => e.id === r.messageId)?.from === config.trustedEmail ? "Investment head" : null })),
     emails: newest(emails, (e) => e.at).map((e) => ({ ...e, from: e.from === config.trustedEmail ? "Controlling address" : "Other sender" })), sources: [...sources].sort((a, b) => b.trust - a.trust), reports: newest(reports, (r) => r.session), costs: newest([...days.values()], (d) => d.day) } };
 }
 

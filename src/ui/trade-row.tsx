@@ -63,7 +63,7 @@ export function TradeRow({ t }: { t: TradeView }) {
               <dt>Expected</dt><dd>{t.expectedEffect}</dd>
               <dt>Main risk</dt><dd>{t.risk}</dd>
               <dt>Confidence</dt><dd>{points(t.confidence)}, with source trust at {points(t.trustAtEntry)}</dd>
-              <dt>Size</dt><dd>{t.sizePct}% of the portfolio</dd>
+              <dt>Size</dt><dd>{t.sizePct}% of the portfolio{t.capAtEntry !== undefined && <>, within the {t.capAtEntry}% limit in force when bought</>}</dd>
               {t.exitNote && <><dt>Why sold</dt><dd>{t.exitNote}</dd></>}
               {t.exitArticle && <><dt>News behind the sale</dt><dd><NewsLink a={t.exitArticle} /></dd></>}
               {t.note && <><dt>Note</dt><dd>{t.note}</dd></>}

@@ -1,4 +1,5 @@
 import type { Account, Article, Asset, BrokerOrder, InboundEmail, Iso, Policy, Position, Quote, Session, SessionDate, Signal, Trade } from "./types";
+import type { When } from "./schedule";
 
 export interface Clock { now(): Date }
 
@@ -25,13 +26,19 @@ export interface NewsResult { articles: Article[]; failures: { feed: string; err
 export interface News { fetch(since: Iso): Promise<NewsResult>; checkLink(url: string): Promise<boolean | null> }
 
 export type MailIntent =
-  | { kind: "change"; changes: Partial<Policy>; summary: string; unsupported: string[] }
+  | {
+    kind: "change"; changes: Partial<Policy>; summary: string; unsupported: string[];
+    /** When the change starts and ends; null for "now" and "until changed again". */
+    start?: When | null; end?: When | null;
+    /** Pending changes to call off: field names, or "all". */
+    cancel?: string[];
+  }
   | { kind: "clarify"; question: string } | { kind: "question"; answer: string } | { kind: "other"; summary: string };
 
 export interface Analyst {
   assess(articles: Article[], policy: Policy): Promise<{ signals: Signal[]; usd: number }>;
   reviewHolding(trade: Trade, article: Article): Promise<{ exit: boolean; why: string; usd: number }>;
-  readEmail(subject: string, newText: string, policy: Policy): Promise<{ intent: MailIntent; usd: number }>;
+  readEmail(subject: string, newText: string, policy: Policy, receivedAt: Iso): Promise<{ intent: MailIntent; usd: number }>;
 }
 
 export interface Mailbox {

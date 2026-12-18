@@ -100,8 +100,11 @@ export class FakeBroker implements Broker {
     this.ready();
     return [...this.lots].map(([ticker, l]) => ({ ticker, qty: l.qty, avgPrice: l.avg, price: this.price(ticker), value: money(l.qty * this.price(ticker)) }));
   }
+  /** Set to make the calendar unreadable on its own, as a timeout on that one call would. */
+  failSessions: Error | null = null;
   async sessions(from: string, to: string): Promise<Session[]> {
     this.ready();
+    if (this.failSessions) throw this.failSessions;
     return this.calendar(from, to);
   }
   async quotes(tickers: string[]): Promise<Map<string, Quote>> {

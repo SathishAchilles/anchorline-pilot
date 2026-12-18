@@ -6,6 +6,7 @@
  * All money is US dollars. Percentages are 0-100. Trust and confidence are 0-1.
  * null always means "we do not have this figure". Never send 0 in its place.
  */
+import type { ScheduledRule } from "../core/schedule";
 import type {
   Article, Decision, EmailRecord, Iso, Policy, Report, RuleChange, Session, SessionDate, SourceScore, Trade,
 } from "../core/types";
@@ -84,6 +85,8 @@ export interface KarthikData extends Base {
   notTraded: DecisionView[];
   policy: Policy;
   ruleChanges: RuleChangeView[];
+  /** Dated changes that have not started yet, soonest first. */
+  scheduledRules: ScheduledRule[];
   emails: EmailRecord[];
   sources: SourceScore[];
   reports: Report[];
