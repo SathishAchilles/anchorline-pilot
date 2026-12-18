@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_POLICY } from "../../../src/core/policy";
 import type { Session } from "../../../src/core/types";
 import { buildWindow, currentSession, deadlineFor, sessionOf } from "../../../src/core/window";
+import { pilotEnd } from "../../../src/server/config";
 
 const s = (date: string, close = "21:00"): Session => ({ date, open: `${date}T14:30:00Z`, close: `${date}T${close}:00Z` });
 // 24 Dec 2026 closes early, 25 Dec is a holiday, 19-20 and 26-27 are weekends.
@@ -10,9 +11,9 @@ const at = (iso: string) => new Date(iso);
 const days = (start: string, end: string) => buildWindow(start, end, ALL).sessions.map((x) => x.date);
 
 describe("window", () => {
-  it("CLK-10 start plus three calendar days, both ends included", () => {
-    expect(days("2026-12-16", "2026-12-19")).toEqual(["2026-12-16", "2026-12-17", "2026-12-18"]);
-    expect(days("2026-12-18", "2026-12-21")).toEqual(["2026-12-18", "2026-12-21"]);
+  it("CLK-10 start to the Sunday of the following week, both ends included", () => {
+    expect(days("2026-12-16", pilotEnd("2026-12-16"))).toEqual(["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);
+    expect(days("2026-12-18", pilotEnd("2026-12-18"))).toEqual(["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);
   });
   it("CLK-04 weekends and holidays are closed and never counted", () => {
     expect(days("2026-12-23", "2026-12-26")).toEqual(["2026-12-23", "2026-12-24"]);

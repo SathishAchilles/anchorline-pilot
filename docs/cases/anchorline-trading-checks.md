@@ -7,7 +7,7 @@ Defines the test cases that decide whether the pilot's autonomous trading, risk 
 ## ADDED Requirements
 
 ### Requirement: Clock and autonomy are verified
-The suite SHALL verify unattended operation across a window running from the start date to the start date plus three calendar days, using the exchange calendar for sessions.
+The suite SHALL verify unattended operation across a window running from the start date to the Sunday of the following week (a Wednesday 16 Dec start ends on Sunday 27 Dec), with no separate end-date setting, using the exchange calendar for sessions.
 
 #### Scenario: CLK-01
 - **WHEN** every session in the window runs with no human input
@@ -56,7 +56,7 @@ The suite SHALL verify unattended operation across a window running from the sta
 
 #### Scenario: CLK-10
 - **WHEN** the start date is a Wednesday, and separately a Friday
-- **THEN** the window has sessions Wed, Thu and Fri, and separately Fri and Mon
+- **THEN** the window runs to the Sunday of the following week: Wed 16 Dec gives 16-18 and 21-24 Dec, and Fri 18 Dec gives 18 and 21-24 Dec (25 Dec is a holiday)
 - **AND** layers: SIM; basis: design
 
 ### Requirement: News evidence is verified
